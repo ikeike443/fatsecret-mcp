@@ -284,7 +284,7 @@ describe("POST /api/mcp tools/call — Signed & Delegated (OAuth1, real lib/fats
         method: "tools/call",
         params: {
           name: "create_food_diary_entry",
-          arguments: { foodId: "1", servingId: "100", quantity: 1, meal: "breakfast" },
+          arguments: { foodId: "1", foodName: "Banana", servingId: "100", quantity: 1, meal: "breakfast" },
         },
       },
       AUTH_HEADER
@@ -300,7 +300,8 @@ describe("POST /api/mcp tools/call — Signed & Delegated (OAuth1, real lib/fats
     stubDelegatedApi((params) => {
       expect(params.get("method")).toBe("food_entry.create");
       expect(params.get("food_id")).toBe("1");
-      expect(params.get("quantity")).toBe("1.5");
+      expect(params.get("food_entry_name")).toBe("Banana");
+      expect(params.get("number_of_units")).toBe("1.5");
       return new Response(JSON.stringify({ food_entry_id: "5555" }), { status: 200 });
     });
 
@@ -313,6 +314,7 @@ describe("POST /api/mcp tools/call — Signed & Delegated (OAuth1, real lib/fats
           name: "create_food_diary_entry",
           arguments: {
             foodId: "1",
+            foodName: "Banana",
             servingId: "100",
             quantity: 1.5,
             meal: "lunch",
@@ -325,6 +327,28 @@ describe("POST /api/mcp tools/call — Signed & Delegated (OAuth1, real lib/fats
 
     const result = JSON.parse(json.result.content[0].text);
     expect(result).toEqual({ foodEntryId: "5555" });
+  });
+
+  it("update_food_diary_entry rejects fields FatSecret cannot edit instead of silently ignoring them", async () => {
+    const fetchMock = vi.fn();
+    vi.stubGlobal("fetch", fetchMock);
+
+    const { json } = await callMcp(
+      {
+        jsonrpc: "2.0",
+        id: 71,
+        method: "tools/call",
+        params: {
+          name: "update_food_diary_entry",
+          arguments: { foodEntryId: "5555", date: "2026-08-18", confirm: true },
+        },
+      },
+      AUTH_HEADER
+    );
+
+    expect(json.result.isError).toBe(true);
+    expect(json.result.content[0].text).toMatch(/date/);
+    expect(fetchMock).not.toHaveBeenCalled();
   });
 
   it("delete_food_diary_entry is rejected before touching the FatSecret API when confirm is not true", async () => {

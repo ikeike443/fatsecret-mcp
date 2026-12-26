@@ -85,8 +85,9 @@ No FatSecret API registration existed while this project was first built, so mos
 - **Confirmed live, matches the implementation exactly**: `search_foods` (`foods.search`), `get_food_diary` (`food_entries.get`, including the `meal` field's real capitalization, e.g. `"Breakfast"`).
 - **Confirmed live, fixed after checking**: `get_profile` (`profile.get`) — a real response included `height_cm`, which wasn't surfaced as a field yet; now added.
 - **Confirmed live, real shape is more complex than assumed**: `get_exercise_diary` (`exercise_entries.get`). The method/envelope are real, but a real entry synced from a connected health app (`{exercise_id: "184", exercise_name: "Google Health Connect", minutes: "1440", calories: "1655"}` — a full day's aggregated activity, not a single workout) has **no `exercise_entry_id` and no `date_int` at all**. `lib/fatsecret/exercise.ts` now handles this defensively (missing fields become `null`, not a crash or a misleading fabricated value) and keeps the full raw entry under `raw`. Still open: whether a *manually*-logged exercise (via the FatSecret app) has an id/date the way `food_entries.get`'s entries do — untested.
+- **Fixed against the docs, successful call not yet confirmed live**: `food_entry.create` / `food_entry.edit`. The original params were wrong: `food_entry_name` was missing (rejected live with error 101) and the amount was sent as `quantity` instead of `number_of_units`. `food_entry.edit` also can't change an entry's date or food, and returns `{ success }` rather than an entry id.
 - **Still unverified / best-effort reconstructions**: `food.find_id_for_barcode`'s response shape, `weight.update`'s param names, and `create_exercise_entry`'s method name and params (the exercise-diary discovery above means its whole "individual creatable entry" data-model assumption may not hold — see the warning in `lib/fatsecret/exercise.ts`). Treat these as a starting point, not verified truth.
-- Run the manual verification checklist below against a real account for anything in the two bullets above, and fix up any mismatches you find (the unit tests in `lib/fatsecret/*.test.ts` will need matching updates).
+- Run the manual verification checklist below against a real account for anything in the three bullets above, and fix up any mismatches you find (the unit tests in `lib/fatsecret/*.test.ts` will need matching updates).
 
 ## Setup
 
@@ -103,6 +104,14 @@ No FatSecret API registration existed while this project was first built, so mos
    ```
 3. **Run the one-time 3-legged OAuth1 setup** (needed for every tool except the 5 search/detail ones) — see Phase 3 below.
 4. **Deploy to Vercel** — see Deploy below, but read "Fixed outbound IP for Vercel" first.
+
+## Non-US foods (Japanese search, etc.)
+
+By default FatSecret's search/detail methods only see its **US/English** dataset. For a Japanese product that means `search_foods` returns 0 results for Japanese terms, and `get_food_detail` fails with `error 106: Invalid ID`, even when the same foodId is in your diary.
+
+To use another region's dataset, set `FATSECRET_REGION=JP` (and optionally `FATSECRET_LANGUAGE=ja`; the region's default language is used otherwise). FatSecret documents this [localization](https://platform.fatsecret.com/docs/guides/localization) as a **Premier feature enabled per account**, so ask FatSecret to enable it for your app first, and add `localization` to `FATSECRET_OAUTH2_SCOPE` (e.g. `basic localization`). The code sends the documented parameters, but this has **not been confirmed against a localization-enabled account**.
+
+Without it, foods already in your diary can still be re-logged: `get_food_diary` returns the `foodId`, `name` and `servingId` that `create_food_diary_entry` needs.
 
 ## Fixed outbound IP for Vercel
 
@@ -268,6 +277,7 @@ CI never touches real FatSecret data, and — per "What's unverified" above — 
 |---|---|
 | `FATSECRET_CLIENT_ID` / `FATSECRET_CLIENT_SECRET` | OAuth 2.0 Client Credentials — Signed Request methods (search/detail tools) |
 | `FATSECRET_OAUTH2_SCOPE` | Optional. Space-delimited OAuth2 scope(s), default `basic`. Add `barcode`/`premier` as needed |
+| `FATSECRET_REGION` / `FATSECRET_LANGUAGE` | Optional. Region (e.g. `JP`) and language (e.g. `ja`) for `search_foods`/`get_food_detail`; unset means US/English. Needs localization enabled on your plan — see "Non-US foods" above |
 | `FATSECRET_FOOD_GET_METHOD` | Optional. Defaults to `food.get.v4`; override (e.g. `food.get`) if your plan lacks v4 access |
 | `FIXIE_URL` | Optional. Fixed-IP HTTP proxy URL (`http://fixie:<password>@<host>:<port>`) for the OAuth2 token fetch and every Signed Request call — required on Vercel, since it has no fixed outbound IP by default. See "Fixed outbound IP for Vercel" above. Leave unset for local development. |
 | `FATSECRET_CONSUMER_KEY` / `FATSECRET_CONSUMER_SECRET` | OAuth 1.0 Consumer Key/Secret — signs both the one-time setup script and every Signed & Delegated call |

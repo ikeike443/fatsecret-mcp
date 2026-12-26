@@ -137,12 +137,15 @@ describe("createFoodDiaryEntry / updateFoodDiaryEntry / deleteFoodDiaryEntry", (
       expect(params.get("method")).toBe("food_entry.create");
       expect(params.get("food_id")).toBe("1");
       expect(params.get("serving_id")).toBe("100");
-      expect(params.get("quantity")).toBe("1.5");
+      expect(params.get("food_entry_name")).toBe("VALX ホエイプロテイン");
+      expect(params.get("number_of_units")).toBe("1.5");
+      expect(params.has("quantity")).toBe(false);
       expect(params.get("meal")).toBe("lunch");
       return new Response(JSON.stringify({ food_entry_id: "5555" }), { status: 200 });
     });
     const result = await createFoodDiaryEntry({
       foodId: "1",
+      foodName: "VALX ホエイプロテイン",
       servingId: "100",
       quantity: 1.5,
       meal: "lunch",
@@ -157,6 +160,7 @@ describe("createFoodDiaryEntry / updateFoodDiaryEntry / deleteFoodDiaryEntry", (
     );
     const result = await createFoodDiaryEntry({
       foodId: "1",
+      foodName: "Banana",
       servingId: "100",
       quantity: 1,
       meal: "dinner",
@@ -164,17 +168,21 @@ describe("createFoodDiaryEntry / updateFoodDiaryEntry / deleteFoodDiaryEntry", (
     expect(result).toEqual({ foodEntryId: "5556" });
   });
 
-  it("updateFoodDiaryEntry only sends the provided fields (others omitted, not empty-string)", async () => {
+  it("updateFoodDiaryEntry only sends the provided fields and handles the id-less success response", async () => {
     stubApi((params) => {
       expect(params.get("method")).toBe("food_entry.edit");
       expect(params.get("food_entry_id")).toBe("5555");
-      expect(params.get("quantity")).toBe("2");
-      expect(params.has("food_id")).toBe(false);
+      expect(params.get("number_of_units")).toBe("2");
+      expect(params.has("quantity")).toBe(false);
+      expect(params.has("food_entry_name")).toBe(false);
       expect(params.has("serving_id")).toBe(false);
       expect(params.has("meal")).toBe(false);
-      return new Response(JSON.stringify({ food_entry_id: "5555" }), { status: 200 });
+      return new Response(JSON.stringify({ success: { value: "1" } }), { status: 200 });
     });
-    await updateFoodDiaryEntry("5555", { quantity: 2 });
+    expect(await updateFoodDiaryEntry("5555", { quantity: 2 })).toEqual({
+      updated: true,
+      foodEntryId: "5555",
+    });
   });
 
   it("deleteFoodDiaryEntry sends food_entry_id and reports success", async () => {

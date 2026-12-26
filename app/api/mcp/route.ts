@@ -235,18 +235,26 @@ const handler = createMcpHandler(
       {
         title: "Log a food diary entry",
         description:
-          "Log a food to the user's FatSecret diary for a given date/meal. THIS IS A REAL WRITE. Show the user the exact food, serving, quantity, meal, and date in chat and get explicit go-ahead before calling. foodId and servingId must come from a prior search_foods/get_food_detail call — never guess them.",
+          "Log a food to the user's FatSecret diary for a given date/meal. THIS IS A REAL WRITE. Show the user the exact food, serving, quantity, meal, and date in chat and get explicit go-ahead before calling. foodId, foodName and servingId must come from a prior search_foods/get_food_detail call or from an existing get_food_diary entry — never guess them. To re-log something already in the diary, reuse that entry's foodId, name and servingId directly; get_food_detail is not needed.",
         inputSchema: z.object({
-          foodId: z.string().min(1).describe("FatSecret food_id, from search_foods/get_food_detail"),
-          servingId: z.string().min(1).describe("FatSecret serving_id, from get_food_detail's servings list"),
+          foodId: z.string().min(1).describe("FatSecret food_id, from search_foods/get_food_detail/get_food_diary"),
+          foodName: z
+            .string()
+            .trim()
+            .min(1)
+            .describe("Name to show in the diary — normally the food's name exactly as returned with its foodId"),
+          servingId: z
+            .string()
+            .min(1)
+            .describe("FatSecret serving_id, from get_food_detail's servings list or a get_food_diary entry"),
           quantity: z.number().positive().describe("Number of servings (e.g. 1.5)"),
           meal: mealSchema,
           date: dateSchema,
           confirm: confirmSchema,
         }),
       },
-      async ({ foodId, servingId, quantity, meal, date }) => {
-        const result = await createFoodDiaryEntry({ foodId, servingId, quantity, meal, date });
+      async ({ foodId, foodName, servingId, quantity, meal, date }) => {
+        const result = await createFoodDiaryEntry({ foodId, foodName, servingId, quantity, meal, date });
         return { content: [{ type: "text", text: JSON.stringify(result, null, 2) }] };
       }
     );
@@ -256,24 +264,24 @@ const handler = createMcpHandler(
       {
         title: "Update a food diary entry",
         description:
-          "Update an existing FatSecret food diary entry (quantity/meal/date/food/serving). THIS IS A REAL WRITE. Show the user the exact new values and get explicit go-ahead before calling. Only the fields provided are changed.",
-        inputSchema: z.object({
+          "Update an existing FatSecret food diary entry (name/serving/quantity/meal). THIS IS A REAL WRITE. Show the user the exact new values and get explicit go-ahead before calling. Only the fields provided are changed. FatSecret cannot change an entry's date or food: delete the entry and create a new one instead.",
+        // strict: a caller still passing date/foodId gets an error rather than
+        // a success that silently left them unchanged.
+        inputSchema: z.strictObject({
           foodEntryId: z.string().min(1).describe("The diary entry's id, from get_food_diary"),
-          foodId: z.string().min(1).optional(),
+          foodName: z.string().trim().min(1).optional().describe("Name to show in the diary"),
           servingId: z.string().min(1).optional(),
           quantity: z.number().positive().optional(),
           meal: mealSchema.optional(),
-          date: dateSchema,
           confirm: confirmSchema,
         }),
       },
-      async ({ foodEntryId, foodId, servingId, quantity, meal, date }) => {
+      async ({ foodEntryId, foodName, servingId, quantity, meal }) => {
         const result = await updateFoodDiaryEntry(foodEntryId, {
-          foodId,
+          foodName,
           servingId,
           quantity,
           meal,
-          date,
         });
         return { content: [{ type: "text", text: JSON.stringify(result, null, 2) }] };
       }
