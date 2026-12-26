@@ -15,6 +15,8 @@ beforeEach(() => {
   process.env = { ...ORIGINAL_ENV };
   process.env.FATSECRET_CLIENT_ID = "test-client-id";
   process.env.FATSECRET_CLIENT_SECRET = "test-client-secret";
+  delete process.env.FATSECRET_REGION;
+  delete process.env.FATSECRET_LANGUAGE;
   _resetAppAccessTokenCacheForTests();
 });
 
@@ -48,6 +50,54 @@ describe("asArray", () => {
     expect(asArray(null)).toEqual([]);
     expect(asArray("x")).toEqual(["x"]);
     expect(asArray(["x", "y"])).toEqual(["x", "y"]);
+  });
+});
+
+describe("localization (FATSECRET_REGION / FATSECRET_LANGUAGE)", () => {
+  /** Runs a search and a detail lookup, returning the params each one sent. */
+  async function capturedRequests() {
+    const requests: URLSearchParams[] = [];
+    stubApi((params) => {
+      requests.push(params);
+      return new Response(
+        JSON.stringify(
+          params.get("method") === "foods.search"
+            ? { foods: { max_results: "20", total_results: "0", page_number: "0" } }
+            : { food: { food_id: "1", food_name: "x", food_type: "Brand", food_url: "", servings: {} } }
+        ),
+        { status: 200 }
+      );
+    });
+    await searchFoods("ウイダー");
+    await getFoodDetail("1");
+    expect(requests).toHaveLength(2);
+    return requests;
+  }
+
+  it("sends region and language on both foods.search and food.get", async () => {
+    process.env.FATSECRET_REGION = "JP";
+    process.env.FATSECRET_LANGUAGE = "ja";
+    for (const params of await capturedRequests()) {
+      expect(params.get("region")).toBe("JP");
+      expect(params.get("language")).toBe("ja");
+    }
+  });
+
+  it("sends region alone when no language is set", async () => {
+    process.env.FATSECRET_REGION = "JP";
+    for (const params of await capturedRequests()) {
+      expect(params.get("region")).toBe("JP");
+      expect(params.has("language")).toBe(false);
+    }
+  });
+
+  it("sends neither without a region, even if a language is set", async () => {
+    process.env.FATSECRET_REGION = "";
+    process.env.FATSECRET_LANGUAGE = "ja";
+    for (const params of await capturedRequests()) {
+      expect(params.has("region")).toBe(false);
+      expect(params.has("language")).toBe(false);
+    }
   });
 });
 
@@ -145,6 +195,8 @@ describe("getFoodDetail", () => {
                 serving_description: "100 g",
                 metric_serving_amount: "100.000",
                 metric_serving_unit: "g",
+                number_of_units: "100.000",
+                measurement_description: "g",
                 calories: "165",
                 carbohydrate: "0.00",
                 protein: "31.00",
@@ -165,6 +217,8 @@ describe("getFoodDetail", () => {
         description: "100 g",
         metricServingAmount: 100,
         metricServingUnit: "g",
+        numberOfUnits: 100,
+        measurementDescription: "g",
         calories: 165,
         carbohydrateG: 0,
         proteinG: 31,
@@ -178,6 +232,36 @@ describe("getFoodDetail", () => {
         sugarG: null,
       },
     ]);
+  });
+
+  it("returns null, not a made-up count, when a serving lacks its unit fields", async () => {
+    stubApi(
+      () =>
+        new Response(
+          JSON.stringify({
+            food: {
+              food_id: "42",
+              food_name: "x",
+              food_type: "Generic",
+              food_url: "",
+              servings: {
+                serving: {
+                  serving_id: "100",
+                  serving_description: "100 g",
+                  calories: "165",
+                  carbohydrate: "0",
+                  protein: "31",
+                  fat: "3.6",
+                },
+              },
+            },
+          }),
+          { status: 200 }
+        )
+    );
+    const [serving] = (await getFoodDetail("42")).servings;
+    expect(serving.numberOfUnits).toBeNull();
+    expect(serving.measurementDescription).toBeNull();
   });
 
   it("respects FATSECRET_FOOD_GET_METHOD for accounts without v4 access", async () => {

@@ -2,11 +2,10 @@
 // get_recently_eaten — Signed & Delegated, operate on the authenticated
 // FatSecret user's own food diary. See lib/fatsecret/oauth1.ts.
 //
-// Response shapes for food_entries.get / food_entry.create / .edit are
-// reconstructed from FatSecret's documented method descriptions, not a
-// captured real response — confirm against a real account once
-// FATSECRET_ACCESS_TOKEN is set up (README's manual-verification
-// checklist) and adjust field names if any are off.
+// food_entries.get's shape is confirmed live. food_entry.create / .edit
+// params and responses follow FatSecret's documented method descriptions,
+// but a successful write hasn't been captured yet — see README's
+// manual-verification checklist.
 import { fatsecretDelegatedRequest } from "./oauth1";
 import { asArray, toFoodSearchResult, type RawFoodSearchItem } from "./foods";
 import { toFatSecretDate } from "./date";
@@ -100,13 +99,24 @@ export async function getRecentlyEatenFoods(meal?: string) {
 
 export interface FoodDiaryEntryInput {
   foodId: string;
+  /** Diary label. FatSecret requires it; it does not derive it from foodId. */
+  foodName: string;
   servingId: string;
+  /**
+   * Amount in the serving's own unit, sent unconverted as number_of_units:
+   * one serving with numberOfUnits 100 is 100, not 1. Same scale as numberOfUnits above.
+   */
   quantity: number;
   meal: "breakfast" | "lunch" | "dinner" | "other";
   date?: string;
 }
 
-// FatSecret wraps the created/edited entry's id as { value: "..." } in some
+/** food_entry.edit can change only these — not the food itself or the date. */
+export type FoodDiaryEntryUpdate = Partial<
+  Pick<FoodDiaryEntryInput, "foodName" | "servingId" | "quantity" | "meal">
+>;
+
+// FatSecret wraps the created entry's id as { value: "..." } in some
 // documented examples and as a bare string in others — accept both so a
 // real response either way is handled instead of silently producing
 // `undefined`.
@@ -114,17 +124,18 @@ function unwrapId(value: string | { value: string }): string {
   return typeof value === "string" ? value : value.value;
 }
 
-interface RawFoodEntryWriteResponse {
+interface RawFoodEntryCreateResponse {
   food_entry_id: string | { value: string };
 }
 
 export async function createFoodDiaryEntry(input: FoodDiaryEntryInput) {
-  const data = await fatsecretDelegatedRequest<RawFoodEntryWriteResponse>(
+  const data = await fatsecretDelegatedRequest<RawFoodEntryCreateResponse>(
     "food_entry.create",
     {
       food_id: input.foodId,
+      food_entry_name: input.foodName,
       serving_id: input.servingId,
-      quantity: input.quantity,
+      number_of_units: input.quantity,
       meal: input.meal,
       date: toFatSecretDate(input.date),
     }
@@ -132,22 +143,20 @@ export async function createFoodDiaryEntry(input: FoodDiaryEntryInput) {
   return { foodEntryId: unwrapId(data.food_entry_id) };
 }
 
+// Unlike create, edit's documented response is { success: { value: "1" } }
+// with no entry id, so the caller's own id is echoed back.
 export async function updateFoodDiaryEntry(
   foodEntryId: string,
-  input: Partial<FoodDiaryEntryInput>
+  input: FoodDiaryEntryUpdate
 ) {
-  const data = await fatsecretDelegatedRequest<RawFoodEntryWriteResponse>(
-    "food_entry.edit",
-    {
-      food_entry_id: foodEntryId,
-      food_id: input.foodId,
-      serving_id: input.servingId,
-      quantity: input.quantity,
-      meal: input.meal,
-      date: input.date === undefined ? undefined : toFatSecretDate(input.date),
-    }
-  );
-  return { foodEntryId: unwrapId(data.food_entry_id) };
+  await fatsecretDelegatedRequest<unknown>("food_entry.edit", {
+    food_entry_id: foodEntryId,
+    food_entry_name: input.foodName,
+    serving_id: input.servingId,
+    number_of_units: input.quantity,
+    meal: input.meal,
+  });
+  return { updated: true, foodEntryId };
 }
 
 export async function deleteFoodDiaryEntry(foodEntryId: string) {

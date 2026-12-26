@@ -97,6 +97,15 @@ describe("POST /api/mcp auth", () => {
 });
 
 describe("POST /api/mcp tools/list", () => {
+  it("still exposes update_food_diary_entry's fields despite its cross-field check", async () => {
+    const { json } = await callMcp({ jsonrpc: "2.0", id: 1, method: "tools/list" }, AUTH_HEADER);
+    const tool = json.result.tools.find((t: { name: string }) => t.name === "update_food_diary_entry");
+    expect(tool.inputSchema).toMatchObject({ type: "object", additionalProperties: false });
+    expect(Object.keys(tool.inputSchema.properties).sort()).toEqual(
+      ["confirm", "foodEntryId", "foodName", "meal", "quantity", "servingId"]
+    );
+  });
+
   it("lists all 17 tools", async () => {
     const { json } = await callMcp({ jsonrpc: "2.0", id: 1, method: "tools/list" }, AUTH_HEADER);
     const names = json.result.tools.map((t: { name: string }) => t.name).sort();
@@ -284,7 +293,7 @@ describe("POST /api/mcp tools/call — Signed & Delegated (OAuth1, real lib/fats
         method: "tools/call",
         params: {
           name: "create_food_diary_entry",
-          arguments: { foodId: "1", servingId: "100", quantity: 1, meal: "breakfast" },
+          arguments: { foodId: "1", foodName: "Banana", servingId: "100", quantity: 1, meal: "breakfast" },
         },
       },
       AUTH_HEADER
@@ -300,7 +309,8 @@ describe("POST /api/mcp tools/call — Signed & Delegated (OAuth1, real lib/fats
     stubDelegatedApi((params) => {
       expect(params.get("method")).toBe("food_entry.create");
       expect(params.get("food_id")).toBe("1");
-      expect(params.get("quantity")).toBe("1.5");
+      expect(params.get("food_entry_name")).toBe("Banana");
+      expect(params.get("number_of_units")).toBe("1.5");
       return new Response(JSON.stringify({ food_entry_id: "5555" }), { status: 200 });
     });
 
@@ -313,6 +323,7 @@ describe("POST /api/mcp tools/call — Signed & Delegated (OAuth1, real lib/fats
           name: "create_food_diary_entry",
           arguments: {
             foodId: "1",
+            foodName: "Banana",
             servingId: "100",
             quantity: 1.5,
             meal: "lunch",
@@ -325,6 +336,74 @@ describe("POST /api/mcp tools/call — Signed & Delegated (OAuth1, real lib/fats
 
     const result = JSON.parse(json.result.content[0].text);
     expect(result).toEqual({ foodEntryId: "5555" });
+  });
+
+  it("update_food_diary_entry rejects fields FatSecret cannot edit instead of silently ignoring them", async () => {
+    const fetchMock = vi.fn();
+    vi.stubGlobal("fetch", fetchMock);
+
+    const { json } = await callMcp(
+      {
+        jsonrpc: "2.0",
+        id: 71,
+        method: "tools/call",
+        params: {
+          name: "update_food_diary_entry",
+          arguments: { foodEntryId: "5555", date: "2026-08-18", confirm: true },
+        },
+      },
+      AUTH_HEADER
+    );
+
+    expect(json.result.isError).toBe(true);
+    expect(json.result.content[0].text).toMatch(/date/);
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+
+  it("update_food_diary_entry rejects a serving change without a quantity in the new unit", async () => {
+    const fetchMock = vi.fn();
+    vi.stubGlobal("fetch", fetchMock);
+
+    const { json } = await callMcp(
+      {
+        jsonrpc: "2.0",
+        id: 72,
+        method: "tools/call",
+        params: {
+          name: "update_food_diary_entry",
+          arguments: { foodEntryId: "5555", servingId: "200", confirm: true },
+        },
+      },
+      AUTH_HEADER
+    );
+
+    expect(json.result.isError).toBe(true);
+    expect(json.result.content[0].text).toMatch(/quantity is required when servingId/);
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+
+  it("update_food_diary_entry sends a serving change together with its quantity", async () => {
+    stubDelegatedApi((params) => {
+      expect(params.get("method")).toBe("food_entry.edit");
+      expect(params.get("serving_id")).toBe("200");
+      expect(params.get("number_of_units")).toBe("100");
+      return new Response(JSON.stringify({ success: { value: "1" } }), { status: 200 });
+    });
+
+    const { json } = await callMcp(
+      {
+        jsonrpc: "2.0",
+        id: 73,
+        method: "tools/call",
+        params: {
+          name: "update_food_diary_entry",
+          arguments: { foodEntryId: "5555", servingId: "200", quantity: 100, confirm: true },
+        },
+      },
+      AUTH_HEADER
+    );
+
+    expect(JSON.parse(json.result.content[0].text)).toEqual({ updated: true, foodEntryId: "5555" });
   });
 
   it("delete_food_diary_entry is rejected before touching the FatSecret API when confirm is not true", async () => {

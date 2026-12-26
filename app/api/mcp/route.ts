@@ -42,6 +42,16 @@ const dateSchema = z
   .optional()
   .describe("ISO date (YYYY-MM-DD). Omit for today.");
 
+// Passed through as FatSecret's number_of_units, which is not a count of
+// servings — sending 2 for two servings of 100 units each would silently log
+// 2 units.
+const quantitySchema = z
+  .number()
+  .positive()
+  .describe(
+    "Amount in the serving's own unit, NOT a count of servings — the same scale as numberOfUnits in get_food_detail and get_food_diary. For n servings, pass n × the serving's numberOfUnits: two \"100 g\" servings are 200 if numberOfUnits is 100, but 2 if it is 1. If numberOfUnits is null, don't guess it or infer it from the serving description; ask the user."
+  );
+
 const handler = createMcpHandler(
   (server) => {
     // --- Phase 2: food/recipe search — Signed Request, no user auth needed.
@@ -69,7 +79,7 @@ const handler = createMcpHandler(
       {
         title: "Get FatSecret food detail",
         description:
-          "Get full per-serving nutrition detail (calories, macros, and more) for a single food by its foodId (obtain the id from search_foods, find_food_by_barcode, or a food diary entry).",
+          "Get full per-serving nutrition detail (calories, macros, and more) for a single food by its foodId (obtain the id from search_foods, find_food_by_barcode, or a food diary entry). Each serving's nutrition is for numberOfUnits of its measurementDescription (e.g. 100 of \"g\").",
         inputSchema: z.object({
           foodId: z.string().min(1).describe("FatSecret food_id"),
         }),
@@ -235,18 +245,26 @@ const handler = createMcpHandler(
       {
         title: "Log a food diary entry",
         description:
-          "Log a food to the user's FatSecret diary for a given date/meal. THIS IS A REAL WRITE. Show the user the exact food, serving, quantity, meal, and date in chat and get explicit go-ahead before calling. foodId and servingId must come from a prior search_foods/get_food_detail call — never guess them.",
+          "Log a food to the user's FatSecret diary for a given date/meal. THIS IS A REAL WRITE. Show the user the exact food, serving, quantity, meal, and date in chat and get explicit go-ahead before calling. foodId, foodName and servingId must come from a prior search_foods/get_food_detail call or from an existing get_food_diary entry — never guess them. To re-log something already in the diary, reuse that entry's foodId, name, servingId and (for the same amount) numberOfUnits as quantity directly; get_food_detail is not needed.",
         inputSchema: z.object({
-          foodId: z.string().min(1).describe("FatSecret food_id, from search_foods/get_food_detail"),
-          servingId: z.string().min(1).describe("FatSecret serving_id, from get_food_detail's servings list"),
-          quantity: z.number().positive().describe("Number of servings (e.g. 1.5)"),
+          foodId: z.string().min(1).describe("FatSecret food_id, from search_foods/get_food_detail/get_food_diary"),
+          foodName: z
+            .string()
+            .trim()
+            .min(1)
+            .describe("Name to show in the diary — normally the food's name exactly as returned with its foodId"),
+          servingId: z
+            .string()
+            .min(1)
+            .describe("FatSecret serving_id, from get_food_detail's servings list or a get_food_diary entry"),
+          quantity: quantitySchema,
           meal: mealSchema,
           date: dateSchema,
           confirm: confirmSchema,
         }),
       },
-      async ({ foodId, servingId, quantity, meal, date }) => {
-        const result = await createFoodDiaryEntry({ foodId, servingId, quantity, meal, date });
+      async ({ foodId, foodName, servingId, quantity, meal, date }) => {
+        const result = await createFoodDiaryEntry({ foodId, foodName, servingId, quantity, meal, date });
         return { content: [{ type: "text", text: JSON.stringify(result, null, 2) }] };
       }
     );
@@ -256,24 +274,35 @@ const handler = createMcpHandler(
       {
         title: "Update a food diary entry",
         description:
-          "Update an existing FatSecret food diary entry (quantity/meal/date/food/serving). THIS IS A REAL WRITE. Show the user the exact new values and get explicit go-ahead before calling. Only the fields provided are changed.",
-        inputSchema: z.object({
-          foodEntryId: z.string().min(1).describe("The diary entry's id, from get_food_diary"),
-          foodId: z.string().min(1).optional(),
-          servingId: z.string().min(1).optional(),
-          quantity: z.number().positive().optional(),
-          meal: mealSchema.optional(),
-          date: dateSchema,
-          confirm: confirmSchema,
-        }),
+          "Update an existing FatSecret food diary entry (name/serving/quantity/meal). THIS IS A REAL WRITE. Show the user the exact new values and get explicit go-ahead before calling. Only the fields provided are changed, but servingId requires quantity too. FatSecret cannot change an entry's date or food: delete the entry and create a new one instead.",
+        // strict: a caller still passing date/foodId gets an error rather than
+        // a success that silently left them unchanged.
+        inputSchema: z
+          .strictObject({
+            foodEntryId: z.string().min(1).describe("The diary entry's id, from get_food_diary"),
+            foodName: z.string().trim().min(1).optional().describe("Name to show in the diary"),
+            servingId: z
+              .string()
+              .min(1)
+              .optional()
+              .describe("New FatSecret serving_id. Requires quantity, in the new serving's unit"),
+            quantity: quantitySchema.optional(),
+            meal: mealSchema.optional(),
+            confirm: confirmSchema,
+          })
+          // The old amount could be reinterpreted in the new serving's unit
+          // (1 cup -> 1 g), so never send a serving change on its own.
+          .refine((v) => v.servingId === undefined || v.quantity !== undefined, {
+            path: ["quantity"],
+            message: "quantity is required when servingId is provided, in the new serving's unit",
+          }),
       },
-      async ({ foodEntryId, foodId, servingId, quantity, meal, date }) => {
+      async ({ foodEntryId, foodName, servingId, quantity, meal }) => {
         const result = await updateFoodDiaryEntry(foodEntryId, {
-          foodId,
+          foodName,
           servingId,
           quantity,
           meal,
-          date,
         });
         return { content: [{ type: "text", text: JSON.stringify(result, null, 2) }] };
       }

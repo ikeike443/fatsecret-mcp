@@ -14,6 +14,20 @@ export function asArray<T>(value: T | T[] | undefined | null): T[] {
   return Array.isArray(value) ? value : [value];
 }
 
+// Without region, FatSecret answers from its US/English dataset only: foods
+// from other markets are missing from search and "Invalid ID" (error 106) in
+// food.get. Opt-in, because localization is a Premier feature that must be
+// enabled for the FatSecret app. FatSecret ignores language without region,
+// so it is only sent alongside one.
+function localizationParams(): { region?: string; language?: string } {
+  const region = process.env.FATSECRET_REGION?.trim();
+  if (!region) return {};
+  return {
+    region,
+    language: process.env.FATSECRET_LANGUAGE?.trim() || undefined,
+  };
+}
+
 // --- foods.search --------------------------------------------------------
 
 // Exported: this compact shape (id/name/type/description) is also what
@@ -60,6 +74,7 @@ export async function searchFoods(
   const data = await fatsecretAppRequest<RawFoodsSearchResponse>(
     "foods.search",
     {
+      ...localizationParams(),
       search_expression: searchExpression,
       page_number: pageNumber,
       max_results: Math.min(Math.max(maxResults, 1), 50),
@@ -125,6 +140,10 @@ function toServing(s: RawServing) {
     description: s.serving_description,
     metricServingAmount: num(s.metric_serving_amount),
     metricServingUnit: s.metric_serving_unit ?? null,
+    // How many units one serving is, e.g. 100 (of "g") for "100 g" — the
+    // scale the diary's numberOfUnits/quantity is expressed in.
+    numberOfUnits: num(s.number_of_units),
+    measurementDescription: s.measurement_description ?? null,
     calories: num(s.calories),
     carbohydrateG: num(s.carbohydrate),
     proteinG: num(s.protein),
@@ -146,6 +165,7 @@ export async function getFoodDetail(foodId: string) {
   // on your plan, drop to plain "food.get" via FATSECRET_FOOD_GET_METHOD).
   const method = process.env.FATSECRET_FOOD_GET_METHOD ?? "food.get.v4";
   const data = await fatsecretAppRequest<RawFoodGetResponse>(method, {
+    ...localizationParams(),
     food_id: foodId,
   });
   const food = data.food;
