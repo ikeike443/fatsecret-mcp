@@ -43,12 +43,13 @@ const dateSchema = z
   .describe("ISO date (YYYY-MM-DD). Omit for today.");
 
 // Passed through as FatSecret's number_of_units, which is not a count of
-// servings — sending 2 for "two 100 g servings" would silently log 2 g.
+// servings — sending 2 for two servings of 100 units each would silently log
+// 2 units.
 const quantitySchema = z
   .number()
   .positive()
   .describe(
-    "Amount in the serving's own unit, NOT a count of servings — the same scale as numberOfUnits in get_food_detail and get_food_diary. For n servings, pass n × the serving's numberOfUnits: two \"100 g\" servings = 200; 1.5 of a \"1 cup\" serving = 1.5. If numberOfUnits is null, take the unit count from the serving description, or ask the user; don't assume 1."
+    "Amount in the serving's own unit, NOT a count of servings — the same scale as numberOfUnits in get_food_detail and get_food_diary. For n servings, pass n × the serving's numberOfUnits: two \"100 g\" servings are 200 if numberOfUnits is 100, but 2 if it is 1. If numberOfUnits is null, don't guess it or infer it from the serving description; ask the user."
   );
 
 const handler = createMcpHandler(
@@ -273,17 +274,28 @@ const handler = createMcpHandler(
       {
         title: "Update a food diary entry",
         description:
-          "Update an existing FatSecret food diary entry (name/serving/quantity/meal). THIS IS A REAL WRITE. Show the user the exact new values and get explicit go-ahead before calling. Only the fields provided are changed. FatSecret cannot change an entry's date or food: delete the entry and create a new one instead.",
+          "Update an existing FatSecret food diary entry (name/serving/quantity/meal). THIS IS A REAL WRITE. Show the user the exact new values and get explicit go-ahead before calling. Only the fields provided are changed, but servingId requires quantity too. FatSecret cannot change an entry's date or food: delete the entry and create a new one instead.",
         // strict: a caller still passing date/foodId gets an error rather than
         // a success that silently left them unchanged.
-        inputSchema: z.strictObject({
-          foodEntryId: z.string().min(1).describe("The diary entry's id, from get_food_diary"),
-          foodName: z.string().trim().min(1).optional().describe("Name to show in the diary"),
-          servingId: z.string().min(1).optional(),
-          quantity: quantitySchema.optional(),
-          meal: mealSchema.optional(),
-          confirm: confirmSchema,
-        }),
+        inputSchema: z
+          .strictObject({
+            foodEntryId: z.string().min(1).describe("The diary entry's id, from get_food_diary"),
+            foodName: z.string().trim().min(1).optional().describe("Name to show in the diary"),
+            servingId: z
+              .string()
+              .min(1)
+              .optional()
+              .describe("New FatSecret serving_id. Requires quantity, in the new serving's unit"),
+            quantity: quantitySchema.optional(),
+            meal: mealSchema.optional(),
+            confirm: confirmSchema,
+          })
+          // The old amount could be reinterpreted in the new serving's unit
+          // (1 cup -> 1 g), so never send a serving change on its own.
+          .refine((v) => v.servingId === undefined || v.quantity !== undefined, {
+            path: ["quantity"],
+            message: "quantity is required when servingId is provided, in the new serving's unit",
+          }),
       },
       async ({ foodEntryId, foodName, servingId, quantity, meal }) => {
         const result = await updateFoodDiaryEntry(foodEntryId, {
