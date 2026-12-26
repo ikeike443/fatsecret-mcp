@@ -195,6 +195,8 @@ describe("getFoodDetail", () => {
                 serving_description: "100 g",
                 metric_serving_amount: "100.000",
                 metric_serving_unit: "g",
+                number_of_units: "100.000",
+                measurement_description: "g",
                 calories: "165",
                 carbohydrate: "0.00",
                 protein: "31.00",
@@ -215,6 +217,8 @@ describe("getFoodDetail", () => {
         description: "100 g",
         metricServingAmount: 100,
         metricServingUnit: "g",
+        numberOfUnits: 100,
+        measurementDescription: "g",
         calories: 165,
         carbohydrateG: 0,
         proteinG: 31,
@@ -228,6 +232,36 @@ describe("getFoodDetail", () => {
         sugarG: null,
       },
     ]);
+  });
+
+  it("returns null, not a made-up count, when a serving lacks its unit fields", async () => {
+    stubApi(
+      () =>
+        new Response(
+          JSON.stringify({
+            food: {
+              food_id: "42",
+              food_name: "x",
+              food_type: "Generic",
+              food_url: "",
+              servings: {
+                serving: {
+                  serving_id: "100",
+                  serving_description: "100 g",
+                  calories: "165",
+                  carbohydrate: "0",
+                  protein: "31",
+                  fat: "3.6",
+                },
+              },
+            },
+          }),
+          { status: 200 }
+        )
+    );
+    const [serving] = (await getFoodDetail("42")).servings;
+    expect(serving.numberOfUnits).toBeNull();
+    expect(serving.measurementDescription).toBeNull();
   });
 
   it("respects FATSECRET_FOOD_GET_METHOD for accounts without v4 access", async () => {

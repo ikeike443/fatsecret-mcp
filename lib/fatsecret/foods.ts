@@ -140,6 +140,10 @@ function toServing(s: RawServing) {
     description: s.serving_description,
     metricServingAmount: num(s.metric_serving_amount),
     metricServingUnit: s.metric_serving_unit ?? null,
+    // How many units one serving is, e.g. 100 (of "g") for "100 g" — the
+    // scale the diary's numberOfUnits/quantity is expressed in.
+    numberOfUnits: num(s.number_of_units),
+    measurementDescription: s.measurement_description ?? null,
     calories: num(s.calories),
     carbohydrateG: num(s.carbohydrate),
     proteinG: num(s.protein),

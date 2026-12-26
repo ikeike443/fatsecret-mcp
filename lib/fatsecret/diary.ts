@@ -102,6 +102,10 @@ export interface FoodDiaryEntryInput {
   /** Diary label. FatSecret requires it; it does not derive it from foodId. */
   foodName: string;
   servingId: string;
+  /**
+   * Amount in the serving's own unit, sent unconverted as number_of_units:
+   * one "100 g" serving is 100, not 1. Same scale as numberOfUnits above.
+   */
   quantity: number;
   meal: "breakfast" | "lunch" | "dinner" | "other";
   date?: string;
