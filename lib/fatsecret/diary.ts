@@ -2,10 +2,10 @@
 // get_recently_eaten — Signed & Delegated, operate on the authenticated
 // FatSecret user's own food diary. See lib/fatsecret/oauth1.ts.
 //
-// food_entries.get and food_entry.create are confirmed live. food_entry.edit
-// follows FatSecret's documented method description, but neither a successful
-// edit nor a successful food_entry.delete has been confirmed yet — see
-// README's manual-verification checklist.
+// food_entries.get, food_entry.create and food_entry.delete are confirmed
+// live. food_entry.edit follows FatSecret's documented method description, but
+// a successful edit hasn't been confirmed yet — see README's
+// manual-verification checklist.
 import { fatsecretDelegatedRequest } from "./oauth1";
 import { asArray, toFoodSearchResult, type RawFoodSearchItem } from "./foods";
 import { toFatSecretDate } from "./date";
